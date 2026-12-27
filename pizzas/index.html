@@ -95,8 +95,10 @@ select{width:100%;border:1.5px solid var(--linea);border-radius:12px;padding:12p
 .tarjeta .cant button{width:34px;height:34px}
 .prog{height:6px;border-radius:3px;background:#3a3127;margin-top:6px;overflow:hidden}
 .prog i{display:block;height:100%;background:var(--oro-2);width:0;transition:width .25s}
-.robot{margin-top:16px;border:1.5px solid var(--linea);border-radius:12px;padding:12px 14px;background:#fff}.robot label{display:flex;gap:10px;align-items:center;font-weight:600;margin:0;cursor:pointer}.robot input{width:24px;height:24px;margin:0;accent-color:#2e7d32}.robot.ok{border-color:#2e7d32;color:#2e7d32}
+.robot{margin-top:16px;min-height:65px}
 </style>
+<script>window.iniciarRobot = function () {};</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=iniciarRobot" async defer></script>
 </head>
 <body>
 <header class="hero">
@@ -145,7 +147,7 @@ select{width:100%;border:1.5px solid var(--linea);border-radius:12px;padding:12p
       <p class="nota">Te escribimos por WhatsApp con la hora de entrega.</p>
       <label for="notas">¿Algo más? <span style="font-weight:400;color:var(--gris)">(opcional)</span></label>
       <textarea id="notas" maxlength="200" placeholder="Sin cebolla, el queso de cabra en la barbacoa, llamar al timbre…"></textarea>
-      <div class="robot" id="robot"><label><input type="checkbox" id="robot-cb"> <span id="robot-txt">No soy un robot</span></label></div>
+      <div class="robot" id="robot"><div id="cf"></div><p class="nota" id="robot-txt" hidden></p></div>
     </section>
 
     <div id="error" class="aviso error" role="alert" hidden></div>
@@ -338,7 +340,7 @@ async function cargar() {
     try { const g = JSON.parse(localStorage.getItem("taberna_cliente") || "null"); if (g) { $("#nombre").value = g.nombre || ""; $("#telefono").value = g.telefono || ""; if (g.pueblo) $("#pueblo").value = g.pueblo; if (g.direccion) $("#direccion").value = g.direccion; } } catch (_) {}
     const q = new URLSearchParams(location.search).get("pueblo"); if (q && disp.zonas.some(z => z.pueblo === q)) $("#pueblo").value = q;
     actualizar();
-    $("#form").hidden = false; $("#barra").hidden = false;
+    $("#form").hidden = false; $("#barra").hidden = false; iniciarRobot();
   } catch (e) {
     $("#cargando").textContent = "No se ha podido cargar. Revisa la conexión o escríbenos por WhatsApp al 619 350 793.";
   }
@@ -347,53 +349,25 @@ async function cargar() {
 $("#op-dom").onclick = () => { entrega = "domicilio"; actualizar(); };
 $("#op-rec").onclick = () => { entrega = "recoger"; actualizar(); };
 $("#direccion").oninput = actualizar;
-// --- "No soy un robot": el navegador resuelve un pequeño reto que el servidor comprueba ---
-const SHA_K = (() => { const k = []; let n = 2; const fr = x => (x - Math.floor(x)) * 4294967296 | 0;
-  while (k.length < 64) { let primo = true; for (let d = 2; d * d <= n; d++) if (n % d === 0) { primo = false; break; } if (primo) k.push(fr(Math.cbrt(n))); n++; } return k; })();
-const SHA_H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-function sha256Primero(s) { // devuelve la primera palabra (32 bits) del SHA-256 de un texto ASCII
-  const l = s.length, nw = (((l + 8) >> 6) + 1) * 16, m = new Array(nw).fill(0), w = new Array(64);
-  for (let i = 0; i < l; i++) m[i >> 2] |= s.charCodeAt(i) << (24 - (i % 4) * 8);
-  m[l >> 2] |= 0x80 << (24 - (l % 4) * 8); m[nw - 1] = l * 8;
-  const H = SHA_H.slice(), r = (x, n) => (x >>> n) | (x << (32 - n));
-  for (let j = 0; j < nw; j += 16) {
-    let [a, b, c, d, e, f, g, h] = H;
-    for (let t = 0; t < 64; t++) {
-      if (t < 16) w[t] = m[j + t] | 0;
-      else { const x = w[t - 15], y = w[t - 2]; w[t] = (w[t - 16] + (r(x, 7) ^ r(x, 18) ^ (x >>> 3)) + w[t - 7] + (r(y, 17) ^ r(y, 19) ^ (y >>> 10))) | 0; }
-      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + SHA_K[t] + w[t]) | 0;
-      const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
-      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
-    }
-    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
-    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
-  }
-  return H[0] >>> 0;
-}
-let reto = null;
-function resetRobot() {
-  reto = null; const cb = $("#robot-cb"); cb.checked = false; cb.disabled = false;
-  $("#robot").classList.remove("ok"); $("#robot-txt").textContent = "No soy un robot";
-}
-async function resolverRobot() {
-  const cb = $("#robot-cb");
-  if (!cb.checked) { reto = null; return; }
-  cb.disabled = true; $("#robot-txt").textContent = "Comprobando…";
+// --- "No soy un robot" de Cloudflare: la comprueba el servidor antes de aceptar el pedido ---
+const SITEKEY = "0x4AAAAAAHEPqJNOEsbeu0IZ";
+let reto = null, cfId = null;
+window.iniciarRobot = () => {
+  if (cfId !== null || !window.turnstile) return;
+  cfId = turnstile.render("#cf", {sitekey: SITEKEY, language: "es", callback: pase,
+    "expired-callback": () => { reto = null; },
+    "error-callback": () => { reto = null; $("#robot-txt").textContent = "No se ha podido cargar la casilla. Recarga la página."; $("#robot-txt").hidden = false; }});
+};
+async function pase(token) {
+  reto = null;
   try {
-    const r = await rpc("web_reto");
-    if (!r.ok) { resetRobot(); return mostrarError(r.error || "Inténtalo de nuevo en un momento."); }
-    const bits = 4 * (r.ceros || 4), pref = r.sal + ":";
-    let n = 0;
-    await new Promise(fin => { (function lote() {
-      for (let k = 0; k < 4000; k++, n++) if ((sha256Primero(pref + n) >>> (32 - bits)) === 0) return fin();
-      setTimeout(lote, 0);
-    })(); });
-    reto = {id: r.id, n: String(n)};
-    cb.disabled = false; $("#robot").classList.add("ok"); $("#robot-txt").textContent = "No soy un robot ✓";
-    if ($("#error").textContent.includes("robot")) $("#error").hidden = true;
+    const r = await (await fetch(`${SUPABASE_URL}/functions/v1/robot`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token})})).json();
+    if (r.ok) { reto = {id: r.id}; if ($("#error").textContent.includes("robot")) $("#error").hidden = true; }
+    else { resetRobot(); mostrarError(r.error || "Marca otra vez la casilla «No soy un robot»."); }
   } catch (e) { resetRobot(); mostrarError("No hay conexión. Inténtalo de nuevo."); }
 }
-$("#robot-cb").onchange = resolverRobot;
+function resetRobot() { reto = null; if (cfId !== null && window.turnstile) turnstile.reset(cfId); }
+iniciarRobot();
 $("#enviar").onclick = enviar;
 $("#otro").onclick = () => { Object.keys(cant).forEach(k => cant[k] = 0); $("#hecho").hidden = true; pintarCarta(); $("#form").hidden = false; $("#barra").hidden = false; actualizar(); };
 cargar();
